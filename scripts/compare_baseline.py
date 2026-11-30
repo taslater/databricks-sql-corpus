@@ -113,6 +113,28 @@ def _reference_diff(base: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return regressed
 
 
+def _exclusions_note(old_s: dict[str, Any], new_s: dict[str, Any]) -> None:
+    """Report a change in what corpus/exclusions.yml removes from the count.
+
+    Excluded files leave the recall denominator and excluded statements are
+    blanked, so a changed total is not an accuracy change. Baselines written
+    before exclusions existed carry no such fields and read as zero.
+    """
+    def totals(sources: dict[str, Any]) -> tuple[int, int]:
+        return (
+            sum(s.get("skipped_invalid", 0) for s in sources.values()),
+            sum(s.get("excluded_statements", 0) for s in sources.values()),
+        )
+
+    (of, os_), (nf, ns) = totals(old_s), totals(new_s)
+    if (of, os_) != (nf, ns):
+        print(
+            f"\nNote: exclusions changed: {of} -> {nf} whole files and "
+            f"{os_} -> {ns} statements excluded as invalid Databricks SQL. "
+            "Counts and rates above are not like-for-like for the affected sources."
+        )
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -134,13 +156,19 @@ def main(argv: list[str]) -> int:
             regressed.append(f"{name}: source removed")
             continue
         delta = n["rate"] - o["rate"]
-        if abs(delta) < EPSILON:
-            note = "unchanged"
-        elif delta > 0:
-            note = f"+{delta:.1f} pt"
+        # Exclusions (corpus/exclusions.yml) change what is counted, not how
+        # well it parses: say so, so a moved denominator is not misread.
+        if o.get("total") != n.get("total") and o.get("total") is not None:
+            denominator = f" (files counted {o['total']} -> {n['total']})"
         else:
-            note = f"**{delta:.1f} pt**"
-            regressed.append(f"{name}: {o['rate']:.1f}% -> {n['rate']:.1f}%")
+            denominator = ""
+        if abs(delta) < EPSILON:
+            note = "unchanged" + denominator
+        elif delta > 0:
+            note = f"+{delta:.1f} pt" + denominator
+        else:
+            note = f"**{delta:.1f} pt**" + denominator
+            regressed.append(f"{name}: {o['rate']:.1f}% -> {n['rate']:.1f}%{denominator}")
         rows.append(f"| `{name}` | {o['rate']:.1f}% | {n['rate']:.1f}% | {note} |")
 
     print("## Corpus accuracy\n")
@@ -148,6 +176,8 @@ def main(argv: list[str]) -> int:
     print("| source | baseline | this run | change |")
     print("| --- | ---: | ---: | --- |")
     print("\n".join(rows))
+
+    _exclusions_note(old_s, new_s)
 
     ob = (base.get("mutation") or {}).get("rejection_rate")
     nb = (new.get("mutation") or {}).get("rejection_rate")

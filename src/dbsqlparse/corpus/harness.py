@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from .exclusions import Exclusions, apply_statement_exclusions, load_exclusions
 from .mutate import GUARANTEED, mutate_corpus
 from .runners import Runner
 from .sources import REMOTE_SOURCES, Source
@@ -76,6 +77,10 @@ class FileResult:
     errors: list[str] = field(default_factory=list)
     line: int | None = None
     skipped_dialect: bool = False
+    # Whole file excluded by corpus/exclusions.yml (Databricks rejects it).
+    skipped_invalid: bool = False
+    # Statements blanked out of this file by corpus/exclusions.yml.
+    excluded_statements: int = 0
     seconds: float = 0.0
 
 
@@ -86,7 +91,9 @@ class SourceReport:
 
     @property
     def considered(self) -> list[FileResult]:
-        return [f for f in self.files if not f.skipped_dialect]
+        return [
+            f for f in self.files if not f.skipped_dialect and not f.skipped_invalid
+        ]
 
     @property
     def passed(self) -> int:
@@ -101,6 +108,14 @@ class SourceReport:
         return sum(1 for f in self.files if f.skipped_dialect)
 
     @property
+    def skipped_invalid(self) -> int:
+        return sum(1 for f in self.files if f.skipped_invalid)
+
+    @property
+    def excluded_statements(self) -> int:
+        return sum(f.excluded_statements for f in self.files)
+
+    @property
     def rate(self) -> float:
         return (self.passed / self.total * 100) if self.total else 0.0
 
@@ -109,19 +124,83 @@ def iter_sql_files(root: pathlib.Path) -> list[pathlib.Path]:
     return sorted(p for p in root.rglob("*.sql") if p.is_file())
 
 
+_EXCLUSIONS: Exclusions | None = None
+
+
+def default_exclusions() -> Exclusions:
+    """The committed corpus/exclusions.yml, loaded once."""
+    global _EXCLUSIONS
+    if _EXCLUSIONS is None:
+        _EXCLUSIONS = load_exclusions()
+    return _EXCLUSIONS
+
+
+def read_corpus_text(
+    source: Source,
+    root: pathlib.Path,
+    path: pathlib.Path,
+    exclusions: Exclusions | None = None,
+) -> tuple[str, int]:
+    """Read one corpus file with its statement exclusions applied.
+
+    The only place corpus text is read for measurement: recall, the mutation
+    seeds and the differential all go through it, so they see the same SQL.
+    Returns the text (excluded statements blanked, newlines kept) and how many
+    statements were blanked. Exclusions apply to remote sources only.
+    """
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if not source.is_remote:
+        return text, 0
+    exclusions = exclusions if exclusions is not None else default_exclusions()
+    entry = exclusions.get(source.name, path.relative_to(root).as_posix())
+    if entry is None or entry.whole_file:
+        return text, 0
+    return apply_statement_exclusions(text, entry, f"{source.name}/{entry.path}")
+
+
+def _check_exclusions_resolved(
+    source: Source, root: pathlib.Path, exclusions: Exclusions
+) -> None:
+    """A whole-file entry whose file is gone is stale, not a no-op."""
+    from .exclusions import ExclusionError
+
+    for entry in exclusions.for_source(source.name):
+        if not (root / entry.path).is_file():
+            raise ExclusionError(
+                f"stale exclusion: {source.name}/{entry.path} does not exist"
+            )
+
+
 def run_source(
     source: Source,
     root: pathlib.Path,
     runner: Runner,
     skip_foreign_dialects: bool = True,
+    exclusions: Exclusions | None = None,
 ) -> SourceReport:
     report = SourceReport(source=source)
+    if source.is_remote:
+        exclusions = exclusions if exclusions is not None else default_exclusions()
+        _check_exclusions_resolved(source, root, exclusions)
     for path in iter_sql_files(root):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        entry = (
+            exclusions.get(source.name, path.relative_to(root).as_posix())
+            if source.is_remote and exclusions is not None
+            else None
+        )
+        if entry is not None and entry.whole_file:
+            report.files.append(
+                FileResult(
+                    str(path), source.name, ok=False, statements=0, skipped_invalid=True
+                )
+            )
+            continue
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        text, excluded = read_corpus_text(source, root, path, exclusions)
         # JSON is not a dialect question, so it applies to every source; T-SQL
         # only shows up in repos of hand-written SQL, so it stays local-only.
-        not_sql = looks_like_json(text) or (
-            source.name.startswith("local:") and looks_like_tsql(text)
+        not_sql = looks_like_json(raw) or (
+            source.name.startswith("local:") and looks_like_tsql(raw)
         )
         if skip_foreign_dialects and not_sql:
             report.files.append(
@@ -139,6 +218,7 @@ def run_source(
                 statements=0,
                 errors=[result.message] if result.message else [],
                 line=result.line,
+                excluded_statements=excluded,
                 seconds=elapsed,
             )
         )
@@ -163,6 +243,13 @@ def run_valid_corpus(
     return reports
 
 
+def _cache_root(source: Source, path: str) -> pathlib.Path:
+    """The root a source's file paths are relative to."""
+    if source.is_remote:
+        return CACHE_DIR / source.name
+    return pathlib.Path(source.local_paths[0])
+
+
 def run_mutation_corpus(
     reports: list[SourceReport], runner: Runner, seed: int = 0, limit: int = 2000
 ) -> dict:
@@ -173,7 +260,9 @@ def run_mutation_corpus(
             continue
         for f in report.considered:
             if f.ok:
-                text = pathlib.Path(f.path).read_text(encoding="utf-8", errors="replace")
+                text, _ = read_corpus_text(
+                    report.source, _cache_root(report.source, f.path), pathlib.Path(f.path)
+                )
                 seeds.append((text, f.path))
 
     mutants = mutate_corpus(seeds, seed=seed, limit=limit)
@@ -210,7 +299,10 @@ def format_report(reports: list[SourceReport], mutation: dict | None) -> str:
     lines.append("=" * 78)
     lines.append("RECALL -- valid SQL we accept (a miss here blocks a good merge request)")
     lines.append("=" * 78)
-    lines.append(f"{'source':28s} {'files':>6s} {'pass':>6s} {'rate':>7s} {'skip':>5s}  expectation")
+    lines.append(
+        f"{'source':28s} {'files':>6s} {'pass':>6s} {'rate':>7s} {'skip':>5s} "
+        f"{'inval':>5s} {'stmts':>5s}  expectation"
+    )
     lines.append("-" * 78)
 
     grand_total = grand_pass = 0
@@ -220,11 +312,16 @@ def format_report(reports: list[SourceReport], mutation: dict | None) -> str:
             grand_pass += r.passed
         lines.append(
             f"{r.source.name:28s} {r.total:6d} {r.passed:6d} {r.rate:6.1f}% "
-            f"{r.skipped:5d}  {r.source.expectation}"
+            f"{r.skipped:5d} {r.skipped_invalid:5d} {r.excluded_statements:5d}  "
+            f"{r.source.expectation}"
         )
     lines.append("-" * 78)
     overall = (grand_pass / grand_total * 100) if grand_total else 0.0
     lines.append(f"{'TOTAL (valid sources only)':28s} {grand_total:6d} {grand_pass:6d} {overall:6.1f}%")
+    lines.append(
+        "skip = not SQL (JSON, T-SQL); inval = whole files Databricks rejects and "
+        "stmts = statements blanked, both from corpus/exclusions.yml"
+    )
 
     failures = [f for r in reports for f in r.considered
                 if not f.ok and r.source.expectation == "valid"]
@@ -302,6 +399,8 @@ def write_json(
                 "total": r.total,
                 "passed": r.passed,
                 "skipped_dialect": r.skipped,
+                "skipped_invalid": r.skipped_invalid,
+                "excluded_statements": r.excluded_statements,
                 "rate": r.rate,
                 "failures": [
                     {"path": relative(f.path), "errors": f.errors[:3]}
