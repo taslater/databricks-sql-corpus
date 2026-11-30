@@ -231,7 +231,7 @@ def _report() -> DifferentialReport:
     return DifferentialReport(
         primary="sqlfluff",
         second="sqlglot",
-        versions={"sqlfluff": "4.3.0", "sqlglot": "30.18.0"},
+        versions={"sqlfluff": "4.3.0", "sqlglot": "30.35.0"},
         controls=[
             ControlResult("sqlfluff", "control.known-good", True),
             ControlResult("sqlfluff", "control.known-bad", True),
@@ -289,7 +289,7 @@ def test_payload_is_advisory_and_writes(tmp_path):
 
 def test_run_differential_joins_and_records_versions(monkeypatch):
     fake_primary = _FakeRunner("sqlfluff", {}, version="4.3.0")
-    fake_second = _FakeRunner("sqlglot", {}, version="30.18.0")
+    fake_second = _FakeRunner("sqlglot", {}, version="30.35.0")
 
     monkeypatch.setattr(
         differential, "run_valid_corpus",
@@ -302,7 +302,7 @@ def test_run_differential_joins_and_records_versions(monkeypatch):
     report = differential.run_differential(fake_primary, fake_second)
     assert report.primary == "sqlfluff"
     assert report.second == "sqlglot"
-    assert report.versions == {"sqlfluff": "4.3.0", "sqlglot": "30.18.0"}
+    assert report.versions == {"sqlfluff": "4.3.0", "sqlglot": "30.35.0"}
     assert len(report.controls) == len(CONTROLS) * 2
 
 

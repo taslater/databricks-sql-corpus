@@ -37,11 +37,11 @@ is the one failure that makes the whole report untrustworthy.
 
 | piece | where | what |
 | --- | --- | --- |
-| `SqlglotRunner` | `src/dbsqlparse/corpus/runners.py` | `read="databricks"`, strict error level, expression-`.errors` check, `Command` fallback as failure |
+| `SqlglotRunner` | `src/dbsqlparse/corpus/runners.py` | `prepare()` (notebook cells, widgets) per cell, `read="databricks"`, strict error level, expression-`.errors` check, `Command` fallback as failure |
 | `make diff` | `cli.py` `diff`, `differential.py` | joins both parsers over the corpus and the reference |
 | `--runner sqlglot` | `cli.py` | standalone measurement; `all` runs sqlfluff+sqruff+sqlglot |
 | fixture probe | `scripts/probe_sqlglot_fixtures.py` | AST-extracts SQL from sqlglot's dialect tests for discovery |
-| pins | `pyproject.toml` | `sqlglot==30.18.0` in `dev`; `.venv-main` also carries it |
+| pins | `pyproject.toml` | `sqlglot==30.35.0` in `dev` (bumped from 30.18.0 on 2026-11-29); `.venv-main` also carries it |
 
 `make diff PY=.venv-main/bin/python` is the form to use for main-based numbers.
 The default `.venv` measures whichever branch the fork checkout is on, which on
@@ -94,11 +94,43 @@ over-acceptance, `create-flow.replace-using-without-sequence-by`, is flagged
 vacuous because sqlglot Command-falls-back on the full form -- a second parser
 can only certify a rejection when it can parse the thing being specialised.
 
+## Re-run: 2026-11-29
+
+Two changes since the first run, so the numbers are not like-for-like:
+
+  * `SqlglotRunner` now runs `dbsqlparse.preprocess.prepare()` first, as the
+    SQLFluff run always did: notebook markup and MAGIC cells are dropped and
+    `${widget}` parameters are substituted, so neither is charged to sqlglot.
+  * sqlglot 30.18.0 -> 30.35.0 (the pin).
+
+`make diff` with SQLFluff `main` (`.venv-main`), controls ok. "Before" is
+`origin/main` of this repo with 30.18.0, "after" is the branch with 30.35.0
+and `corpus/exclusions.yml` applied (three whole files and 42 statements
+removed, so 863 files are compared instead of 866):
+
+```
+corpus:    before  866 files -- 52 sqlfluff-only, 200 sqlglot-only, 54 both-fail, 560 agreed
+           after   863 files -- 51 sqlfluff-only, 148 sqlglot-only, 51 both-fail, 613 agreed
+reference: before  47 primary-gap, 133 second-gap, 292 both-gap, 14 over-acceptance,
+                   26 both-accept, 111 second-lenient
+           after   55 primary-gap, 124 second-gap, 284 both-gap, 14 over-acceptance,
+                   26 both-accept, 110 second-lenient
+```
+
+The 52 fewer `sqlglot-only` files are mostly the preprocessing: widget and
+notebook files that sqlglot failed on for reasons that have nothing to do with
+its grammar. The reference side moved by sqlglot's own progress (nine fewer
+`second-gap`, eight more `primary-gap`, the same cases now parsed by sqlglot);
+the reference cases are not preprocessed differently. The 8 primary-gap files
+named in the first run were not re-triaged here.
+
 ## The fixture probe
 
 `scripts/probe_sqlglot_fixtures.py` AST-extracts the SQL strings from sqlglot's
 pinned dialect tests (not regex -- the helpers differ), runs SQLFluff over
-them, and prints rejects not already in the queue. v30.18.0: 391 strings, 41
+them, and prints rejects not already in the queue (its default `--ref` is now
+v30.35.0; the numbers below are from the first run and were not re-run on
+2026-11-29). v30.18.0: 391 strings, 41
 rejected, 38 distinct constructs, 36 not already queued. Discovery only: a
 fixture is a candidate, the reference decides.
 
