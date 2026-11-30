@@ -117,12 +117,11 @@ reference: before  47 primary-gap, 133 second-gap, 292 both-gap, 14 over-accepta
                    26 both-accept, 110 second-lenient
 ```
 
-The 52 fewer `sqlglot-only` files are mostly the preprocessing: widget and
-notebook files that sqlglot failed on for reasons that have nothing to do with
-its grammar. The reference side moved by sqlglot's own progress (nine fewer
-`second-gap`, eight more `primary-gap`, the same cases now parsed by sqlglot);
-the reference cases are not preprocessed differently. The 8 primary-gap files
-named in the first run were not re-triaged here.
+The 52 fewer `sqlglot-only` files come from the two changes together (and 3
+of the 866 are the excluded files); they were not separated by a run with only
+one of them. The reference cases also pass through `prepare()` now, and the
+shift in `primary-gap` and `second-gap` is sqlglot 30.35.0 parsing forms
+30.18.0 did not. The first run's eight primary gaps were not re-triaged here.
 
 ## The fixture probe
 
