@@ -84,6 +84,31 @@ each pinned revision is behind. To bump one, edit its `ref:` in
 `docs/reference-drift.md` is the ledger: the open findings, and what was
 decided about the resolved ones. Update it whenever a finding is dispositioned.
 
+## Re-verifying the exclusions
+
+`corpus/exclusions.yml` records statements in the "valid" sources that a
+Databricks SQL warehouse rejects. The loader is strict, and a statement that no
+longer appears in its file is an error, so moving a pin in `sources.py` fails
+loudly until the exclusions are reconciled. After a pin moves:
+
+1. Run `make corpus`; a stale or ambiguous entry stops it with the file and
+   the statement.
+2. For a changed statement, re-verify it, do not just edit the text. Put the
+   new statements (one per line, or a JSON list) in a file and run
+   `scripts/explain_oracle.py --profile <profile> --warehouse <id> <file>`
+   with a profile and a Databricks SQL warehouse you are allowed to use. It is
+   opt-in: no make target or CI job runs it, and both arguments are required.
+   It sends only `EXPLAIN <statement>`, runs its controls first (`SELECT 1`
+   valid, `SELEC 1` a syntax error) and exits non-zero if either misbehaves.
+3. `syntax-error` confirms an exclusion; `valid` or `valid-other-error`
+   means the statement is valid syntax and its entry must be deleted (the file
+   then counts again). `unknown` is inconclusive: retry.
+4. Bump `checked` on every entry you re-verified.
+
+New sources deserve the same sweep before their failures are counted against
+SQLFluff. Notebook-only syntax (`CREATE WIDGET`, bare `%python` cells) is
+not excluded, because a warehouse cannot vouch for it either way.
+
 ## The one thing not to automate
 
 Do **not** make the checks rewrite `corpus/reference/*.yml`. A transcription is
