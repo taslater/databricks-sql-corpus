@@ -47,6 +47,8 @@ def test_error_line_points_into_the_original_file(runner):
 
 
 def test_command_fallback_still_fails(runner):
-    result = runner.check("OPTIMIZE t", "x.sql")
-    assert not result.ok
-    assert "Command" in (result.message or "")
+    # sqlglot 30.35.0 models OPTIMIZE; these still fall back to a Command
+    for sql in ("VACUUM t", "CREATE CATALOG c"):
+        result = runner.check(sql, "x.sql")
+        assert not result.ok, sql
+        assert "Command" in (result.message or "")

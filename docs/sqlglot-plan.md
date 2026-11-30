@@ -23,7 +23,7 @@ make this non-negotiable:
     its *acceptances* are not.
   * **Command fallback.** For syntax it does not model, sqlglot logs a warning
     and returns the whole statement as an opaque `Command` node -- `CREATE
-    CATALOG c`, `CREATE FLOW ...`, `OPTIMIZE t` and `VACUUM t` all land there.
+    CATALOG c`, `CREATE FLOW ...`, `OPTIMIZE t` (until 30.35.0, which models it) and `VACUUM t` all land there.
     That is acceptance without understanding, so `SqlglotRunner` counts a
     top-level `Command` as failure and quietens the logger. Without this,
     SQLFluff's over-acceptances would be masked by sqlglot agreeing with them
