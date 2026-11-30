@@ -205,6 +205,10 @@ class SqlglotRunner:
     That asymmetry is why this runner exists only for `make diff`: a rejection
     is evidence worth triaging, an acceptance is not evidence the SQL is valid.
 
+    The text is preprocessed first (dbsqlparse.preprocess.prepare), as the
+    SQLFluff run is, so notebook markup and widget parameters are not charged
+    to sqlglot.
+
     Verified before it was trusted (sqlglot 30.18.0, 2026-09-19):
 
         SELECT 1                          parses
@@ -245,6 +249,23 @@ class SqlglotRunner:
         return getattr(self._sqlglot, "__version__", "unknown")
 
     def check(self, text: str, path: str) -> CheckResult:
+        """Parse each SQL cell of the preprocessed text.
+
+        The same preprocessing SQLFluff's run gets: notebook markup and
+        MAGIC cells are dropped and `${widget}` parameters are replaced by
+        same-length identifiers, so neither counts against sqlglot. A reported
+        line is moved back to the original file by the cell's line offset.
+        """
+        from dbsqlparse.preprocess import prepare
+
+        for cell, prepared in prepare(text):
+            result = self._check_sql(prepared.text)
+            if not result.ok:
+                line = result.line + cell.line_offset if result.line else result.line
+                return CheckResult(False, result.message, line)
+        return CheckResult(True)
+
+    def _check_sql(self, text: str) -> CheckResult:
         from sqlglot import exp
         from sqlglot.errors import ErrorLevel, SqlglotError
 
