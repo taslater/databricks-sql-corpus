@@ -68,6 +68,9 @@ src/dbsqlparse/corpus/sources.py    the 14 pinned sources -- pinned to exact com
 src/dbsqlparse/corpus/fetch.py      downloads them into corpus/cache/
 src/dbsqlparse/corpus/runners.py    the parsers under test (SQLFluff, sqruff, sqlglot)
 src/dbsqlparse/corpus/harness.py    recall + rejection measurement
+src/dbsqlparse/corpus/exclusions.py strict loader for corpus/exclusions.yml
+corpus/exclusions.yml               statements Databricks rejects, with evidence
+scripts/explain_oracle.py           opt-in EXPLAIN oracle against a SQL warehouse
 src/dbsqlparse/corpus/mutate.py     valid SQL -> guaranteed-invalid SQL
 src/dbsqlparse/corpus/reference.py  the doc-derived corpus harness
 src/dbsqlparse/corpus/drift.py      does a reference page still match its transcription?
@@ -127,6 +130,18 @@ documented ("a transpiler, not a validator"): the runner treats a top-level
 unmodelled statement would fabricate agreement, and its *rejections* are the
 signal while its *acceptances* are not. The version is pinned and recorded in
 the report. Detail and the first run's numbers: `docs/sqlglot-plan.md`.
+
+**`corpus/exclusions.yml` removes published SQL that Databricks rejects.**
+Statements (or whole files) in the "valid" sources that a Databricks SQL
+warehouse rejects with `PARSE_SYNTAX_ERROR` are blanked before measurement, so
+recall and the mutation seeds are not charged for, or built from, invalid SQL.
+Every entry is evidence from `EXPLAIN` with controls, never an opinion that
+SQLFluff should fail it; the loader is strict (`exclusions.py`) and a statement
+that is no longer found is an error. Notebook-only syntax (`CREATE WIDGET`,
+bare `%python` cells) is deliberately kept, because a warehouse cannot vouch
+for it. `scripts/explain_oracle.py` repeats the check; it is opt-in, needs an
+explicit CLI profile and warehouse, and runs nothing but `EXPLAIN`. See
+`docs/maintenance.md`.
 
 **The corpus cache is not committed**, because every source is pinned to an
 exact revision and the cache is reproducible from `sources.py` alone.

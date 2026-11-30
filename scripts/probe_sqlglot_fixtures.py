@@ -13,7 +13,7 @@ and only the read-dialect SQL (the first argument) is interesting. The pinned
 ref is the same sqlglot version the differential runner records.
 
     .venv/bin/python scripts/probe_sqlglot_fixtures.py
-    .venv/bin/python scripts/probe_sqlglot_fixtures.py --ref v30.18.0 --show 40
+    .venv/bin/python scripts/probe_sqlglot_fixtures.py --ref v30.35.0 --show 40
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def known_constructs() -> set[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ref", default="v30.18.0", help="sqlglot tag or commit")
+    parser.add_argument("--ref", default="v30.35.0", help="sqlglot tag or commit")
     parser.add_argument("--show", type=int, default=25, help="how many to print")
     args = parser.parse_args(argv)
 

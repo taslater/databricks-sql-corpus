@@ -1,0 +1,315 @@
+# Corpus exclusions: published SQL that Databricks itself rejects.
+#
+# The "valid" sources are scraped from public repositories, and being published
+# does not make a statement valid Databricks SQL: some are template
+# placeholders (<table>), some are another engine's DDL (Iceberg's Spark
+# extensions, PostgreSQL for Lakebase), one is a bare DLT constraint fragment,
+# and some are SQL that SQLFluff's own fixtures accept but Databricks does not.
+# Counting those against recall, or feeding them to the mutation corpus as
+# "valid seeds", makes the measurement wrong in both directions.
+#
+# Method (checked 2026-11-29). Each statement was sent to a Databricks SQL
+# warehouse wrapped in EXPLAIN, which parses without executing. A
+# PARSE_SYNTAX_ERROR means the statement is invalid; any other outcome means
+# the syntax is valid. Every probe batch ran known-good and known-bad controls
+# (SELECT 1 valid, SELEC 1 rejected). Each "invalid" entry was also confirmed
+# with a minimal pair: the nearest valid spelling parses (for example CREATE
+# TABLE ... CLUSTER BY NONE is rejected while ALTER TABLE t CLUSTER BY NONE and
+# CREATE TABLE ... CLUSTER BY AUTO are valid). scripts/explain_oracle.py
+# repeats the method.
+#
+# Deliberately NOT excluded: notebook-only syntax. CREATE WIDGET, REMOVE WIDGET
+# and bare %python / %sql / %run magic cells are notebook features, not
+# statements a SQL warehouse accepts or rejects, so a warehouse cannot vouch
+# for them either way. They stay in the corpus as valid. (Affected files:
+# dbx-learn-databricks Databricks Workshop Day 2.sql, sqlfluff-sparksql
+# create_widget.sql and remove_widget.sql, and sqlfluff-databricks
+# bare_magic_*.sql and named_parameters.sql.)
+#
+# These entries are evidence, not opinion. Do not add one because SQLFluff
+# fails a file; add one only with a warehouse verdict, and bump `checked`
+# when it is re-verified.
+#
+# Format. One entry per file: `source`, `path` (relative to the source's
+# cache root), `reason` (placeholder | not-databricks | fragment | invalid),
+# `checked`, and exactly one of:
+#   whole_file: true     the file is skipped (reported as skipped_invalid)
+#   statements: [...]    each `sql` (exact text as it appears in the file,
+#                        leading comments included) is blanked, with its
+#                        terminating semicolon, keeping line numbers; `error`
+#                        is the Databricks error excerpt.
+# A statement that no longer appears in its file is an error, not a no-op.
+
+- source: dbx-devrel
+  path: sessions/2020-05-28 | Slowly Changing Dimensions (SCD) Type 2/SCD Type 2 Blog Demo.sql
+  reason: placeholder
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      OPTIMIZE <table>
+      zorder primary_key, secondary_key
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''<'''
+  - sql: VACUUM <table_name> RETAIN 720 hours
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''<'''
+- source: dbx-lakeflow-connector
+  path: onboarding/lakebase/create_raw_tags.sql
+  reason: not-databricks
+  checked: '2026-11-29'
+  whole_file: true
+- source: dbx-lakeflow-connector
+  path: workshop/demo_queries.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      -- How many files and how big?
+      SELECT
+        format_number(numFiles, 0)                  AS num_files,
+        format_number(sizeInBytes / 1048576, 1)     AS size_mb,
+        format_number(numFiles * 1.0, 0)            AS parquet_files
+      FROM (DESCRIBE DETAIL medallion.bronze.raw_tags)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''medallion'': missing '')'''
+  - sql: |-
+      -- =============================================
+      -- AZURE PORTAL WALKTHROUGH HELPERS
+      -- =============================================
+      -- Run these to get the exact paths to navigate in Azure portal
+
+      -- All table locations in one view
+      SELECT 'bronze.raw_tags'       AS table_name, location FROM (DESCRIBE DETAIL medallion.bronze.raw_tags)
+      UNION ALL
+      SELECT 'silver.parsed_tags',   location FROM (DESCRIBE DETAIL medallion.silver.parsed_tags)
+      UNION ALL
+      SELECT 'silver.aggregated_tags', location FROM (DESCRIBE DETAIL medallion.silver.aggregated_tags)
+      UNION ALL
+      SELECT 'silver.enriched_tags', location FROM (DESCRIBE DETAIL medallion.silver.enriched_tags)
+      UNION ALL
+      SELECT 'gold.health_scores',   location FROM (DESCRIBE DETAIL medallion.gold.health_scores)
+      UNION ALL
+      SELECT 'gold.revenue_risk',    location FROM (DESCRIBE DETAIL medallion.gold.revenue_risk)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''medallion'': missing '')'''
+  - sql: |-
+      -- File counts per table (to compare bronze vs silver vs gold)
+      SELECT 'bronze.raw_tags'         AS tbl, numFiles, ROUND(sizeInBytes/1048576.0, 1) AS size_mb FROM (DESCRIBE DETAIL medallion.bronze.raw_tags)
+      UNION ALL
+      SELECT 'silver.parsed_tags',     numFiles, ROUND(sizeInBytes/1048576.0, 1) FROM (DESCRIBE DETAIL medallion.silver.parsed_tags)
+      UNION ALL
+      SELECT 'silver.aggregated_tags', numFiles, ROUND(sizeInBytes/1048576.0, 1) FROM (DESCRIBE DETAIL medallion.silver.aggregated_tags)
+      UNION ALL
+      SELECT 'silver.enriched_tags',   numFiles, ROUND(sizeInBytes/1048576.0, 1) FROM (DESCRIBE DETAIL medallion.silver.enriched_tags)
+      UNION ALL
+      SELECT 'gold.health_scores',     numFiles, ROUND(sizeInBytes/1048576.0, 1) FROM (DESCRIBE DETAIL medallion.gold.health_scores)
+      UNION ALL
+      SELECT 'gold.revenue_risk',      numFiles, ROUND(sizeInBytes/1048576.0, 1) FROM (DESCRIBE DETAIL medallion.gold.revenue_risk)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''medallion'': missing '')'''
+- source: dbx-packt-cookbook
+  path: Chapter08/Clean Up.sql
+  reason: invalid
+  checked: '2026-11-29'
+  whole_file: true
+- source: sqlfluff-databricks
+  path: create_table.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      CREATE TABLE cluster_by_table_none (
+          col1 STRING
+      )
+      USING DELTA
+      CLUSTER BY NONE
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''NONE'''
+- source: sqlfluff-databricks
+  path: create_view.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      CREATE VIEW metrics_view
+      WITH METRICS
+      AS SELECT date, COUNT(*) as count FROM events GROUP BY date
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''SELECT'''
+- source: sqlfluff-databricks
+  path: grant_permissions.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: GRANT READ ON METASTORE TO 'principal'
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''''principal'''''
+- source: sqlfluff-databricks
+  path: revoke_permissions.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: REVOKE READ ON METASTORE FROM 'principal'
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''''principal'''''
+- source: sqlfluff-databricks
+  path: select_lateral_column_alias.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      select
+          (1 as one) + 1 as col_1,
+          one + 3 as col_2,
+          one + 5 as col_3,
+          one + 7 as col_4
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near '')'''
+- source: sqlfluff-sparksql
+  path: create_table_datasource.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      CREATE TABLE cluster_by_table_none (
+          col1 STRING
+      )
+      USING DELTA
+      CLUSTER BY NONE
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''NONE'''
+- source: sqlfluff-sparksql
+  path: databricks_dlt_constraint.sql
+  reason: fragment
+  checked: '2026-11-29'
+  whole_file: true
+- source: sqlfluff-sparksql
+  path: delta_generate_manifest.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: GENERATE symlink_format_manifest FOR TABLE '/data/events/'
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''''/data/events/'''''
+- source: sqlfluff-sparksql
+  path: from_insert_statement.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      -- Repro from issue with full SELECT statements in each insert clause
+      FROM tab1
+      INSERT INTO TABLE tab2 SELECT * FROM tab1 WHERE flag = 2
+      INSERT INTO TABLE tab3 SELECT * FROM tab1 WHERE flag = 3
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FROM'''
+- source: sqlfluff-sparksql
+  path: iceberg_alter_table.sql
+  reason: not-databricks
+  checked: '2026-11-29'
+  statements:
+  - sql: ALTER TABLE prod.db.sample ADD PARTITION FIELD catalog
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: |-
+      -- identity transform
+
+      ALTER TABLE prod.db.sample ADD PARTITION FIELD bucket(16, id)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample ADD PARTITION FIELD truncate(4, data)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample ADD PARTITION FIELD years(ts)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: |-
+      -- use optional AS keyword to specify a custom name for the partition field
+      ALTER TABLE prod.db.sample ADD PARTITION FIELD bucket(16, id) AS shard
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample DROP PARTITION FIELD catalog
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample DROP PARTITION FIELD bucket(16, id)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample DROP PARTITION FIELD truncate(4, data)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample DROP PARTITION FIELD years(ts)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample DROP PARTITION FIELD shard
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''FIELD'': missing ''('''
+  - sql: ALTER TABLE prod.db.sample REPLACE PARTITION FIELD ts_day WITH days(ts)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''PARTITION'''
+  - sql: |-
+      -- use optional AS keyword to specify a custom name for the new partition field
+      ALTER TABLE prod.db.sample REPLACE PARTITION FIELD ts_day WITH days(ts) AS day_of_ts
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''PARTITION'''
+  - sql: ALTER TABLE prod.db.sample WRITE ORDERED BY category, id
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: |-
+      -- use optional ASC/DEC keyword to specify sort order of each field (default ASC)
+      ALTER TABLE prod.db.sample WRITE ORDERED BY category ASC, id DESC
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: |-
+      -- use optional NULLS FIRST/NULLS LAST keyword to specify null order of each field (default FIRST)
+      ALTER TABLE prod.db.sample WRITE ORDERED BY category ASC NULLS LAST, id DESC NULLS FIRST
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: ALTER TABLE prod.db.sample WRITE LOCALLY ORDERED BY category, id
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: ALTER TABLE prod.db.sample WRITE DISTRIBUTED BY PARTITION
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: ALTER TABLE prod.db.sample WRITE DISTRIBUTED BY PARTITION LOCALLY ORDERED BY category, id
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''WRITE'''
+  - sql: |-
+      -- single column
+      ALTER TABLE prod.db.sample SET IDENTIFIER FIELDS id
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''IDENTIFIER'''
+  - sql: |-
+      -- multiple columns
+      ALTER TABLE prod.db.sample SET IDENTIFIER FIELDS id, data
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''IDENTIFIER'''
+  - sql: ALTER TABLE prod.db.sample ALTER COLUMN measurement TYPE double COMMENT 'unit is bytes per second'
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''COMMENT'''
+  - sql: |-
+      -- single column
+      ALTER TABLE prod.db.sample DROP IDENTIFIER FIELDS id
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''IDENTIFIER'''
+  - sql: |-
+      -- multiple columns
+      ALTER TABLE prod.db.sample DROP IDENTIFIER FIELDS id, data
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''IDENTIFIER'''
+- source: sqlfluff-sparksql
+  path: pivot_clause.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      SELECT
+          a,
+          c
+      FROM person
+          PIVOT (
+              SUM(age) AS a, AVG(class) AS c
+              FOR name, age IN (('John', 30) AS c1, ('Mike', 40) AS c2)
+          )
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near '','''
+  - sql: |-
+      SELECT
+          p.a,
+          p.c
+      FROM person AS p
+          PIVOT (
+              SUM(age) AS a, AVG(class) AS c
+              FOR name, age IN (('John', 30) AS c1, ('Mike', 40) AS c2)
+          )
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near '','''
+- source: sqlfluff-sparksql
+  path: select_from_values.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: select * from (values (1,2), (3,4)) (a, b)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''('''
+- source: sqlfluff-sparksql
+  path: select_lateral_column_alias.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: |-
+      select
+          (1 as one) + 1 as col_1,
+          one + 3 as col_2,
+          one + 5 as col_3,
+          one + 7 as col_4
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near '')'''
+- source: sqlfluff-sparksql
+  path: values_with_alias.sql
+  reason: invalid
+  checked: '2026-11-29'
+  statements:
+  - sql: values (1, 2) (a,b)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''('''
+  - sql: values (1, 2), (3, 4) (a,b)
+    error: '[PARSE_SYNTAX_ERROR] Syntax error at or near ''('''

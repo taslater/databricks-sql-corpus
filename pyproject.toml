@@ -45,7 +45,7 @@ dev = [
     # scored subject and never on the lint path. Exact pin because reports
     # record the version and sqlglot moves fast; its leniency is documented in
     # docs/sqlglot-plan.md.
-    "sqlglot==30.18.0",
+    "sqlglot==30.35.0",
 ]
 
 [tool.setuptools.packages.find]

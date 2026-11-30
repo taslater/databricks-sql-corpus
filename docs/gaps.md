@@ -763,6 +763,42 @@ first file parses and the second gets past the magic cell, failing instead on
 `%`-leading body line anywhere in the corpus is `-- MAGIC %py`, a documented
 language alias, and it lexes fine.
 
+## Over-acceptances exposed by the exclusions
+
+*Queued, undecided; none is a PR yet. Added 2026-11-29.*
+
+`corpus/exclusions.yml` lists the statements in the "valid" sources that a
+Databricks SQL warehouse rejects with `PARSE_SYNTAX_ERROR` (method and
+evidence in its header). Most come from SQLFluff's own fixtures, which are
+written to pass SQLFluff, not to be checked against the engine. On SQLFluff
+`main` (`7b0270317`) the `databricks` dialect accepts every one of the
+following, so each is an **over-acceptance**: broken SQL that review would not
+catch. Each has a minimal pair that Databricks accepts, in parentheses.
+
+| construct | corpus file(s) | valid spelling |
+| --- | --- | --- |
+| `FROM (DESCRIBE DETAIL t)` | `dbx-lakeflow-connector` `workshop/demo_queries.sql` (ours, [#8514](https://github.com/sqlfluff/sqlfluff/pull/8514); a fix branch exists locally, not yet a PR) | `FROM (DESCRIBE HISTORY t)` |
+| `CREATE VIEW v WITH METRICS AS SELECT …` | `sqlfluff-databricks` `create_view.sql` | `WITH METRICS LANGUAGE YAML AS $$…$$` |
+| `CREATE TABLE … CLUSTER BY NONE` | `sqlfluff-databricks` `create_table.sql`, `sqlfluff-sparksql` `create_table_datasource.sql` | `ALTER TABLE t CLUSTER BY NONE`; `CREATE TABLE … CLUSTER BY AUTO` |
+| `GRANT … TO 'principal'`, `REVOKE … FROM 'principal'` | `sqlfluff-databricks` `grant_permissions.sql`, `revoke_permissions.sql` | backticked principal |
+| `PIVOT (… FOR a, b IN (…))` | `sqlfluff-sparksql` `pivot_clause.sql` | `FOR (a, b) IN (…)` |
+| `FROM t INSERT … SELECT … FROM t` (multi-insert with a `FROM` in each `SELECT`) | `sqlfluff-sparksql` `from_insert_statement.sql` | the same without the inner `FROM` |
+| `(VALUES …) (a, b)` and `VALUES … (a, b)`: a column list with no alias name | `sqlfluff-sparksql` `select_from_values.sql`, `values_with_alias.sql` | `VALUES … t(a, b)` |
+| `SELECT (1 AS one) + 1` | `sqlfluff-databricks` and `sqlfluff-sparksql` `select_lateral_column_alias.sql` | `SELECT 1 AS one, one + 1` |
+| `GENERATE symlink_format_manifest FOR TABLE '<path>'` | `sqlfluff-sparksql` `delta_generate_manifest.sql` | `FOR TABLE delta.\`/path\`` |
+| a bare `CONSTRAINT … EXPECT (…)` fragment as a statement | `sqlfluff-sparksql` `databricks_dlt_constraint.sql` | none: it is a clause of `CREATE … TABLE`, not a statement |
+
+Not defects: the Iceberg `ALTER TABLE` forms (`ADD PARTITION FIELD`,
+`WRITE ORDERED BY`, `SET IDENTIFIER FIELDS`, …) in `iceberg_alter_table.sql`
+are accepted only by the `sparksql` dialect, and they are valid Spark with the
+Iceberg extensions, which is what that dialect models. Databricks rejects them
+because it is not Iceberg-on-Spark. They are excluded from the corpus as
+`not-databricks` and need no SQLFluff change.
+
+Whether to tighten any of these is a judgement for upstream: SQLFluff's stated
+stance is a permissive grammar, not a validator, and several of these are its
+own fixtures. Record the evidence here; decide per construct.
+
 ## Retired from the queue
 
 **`DOUBLE PRECISION` is not a Databricks gap.** The
@@ -831,7 +867,9 @@ Recorded so they are not re-investigated:
 
 - `PipelineSetting.json.sql` — JSON with a `.sql` extension.
 - `create_raw_tags.sql` — Lakebase (Databricks **PostgreSQL**), not Databricks
-  SQL. `TEXT PRIMARY KEY`, `DOUBLE PRECISION`.
+  SQL. `TEXT PRIMARY KEY`, `DOUBLE PRECISION`. Now excluded from the corpus
+  in `corpus/exclusions.yml`, as are the other statements Databricks rejects;
+  see "Over-acceptances exposed by the exclusions" above.
 
 ## Landed
 
