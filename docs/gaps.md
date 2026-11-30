@@ -15,56 +15,18 @@ recorded below.
 
 ## Open
 
-**`REPLACE USING (…) SEQUENCE BY …` in append flows is rejected, while the
-incomplete form is accepted.** The
-[CREATE FLOW reference](https://docs.databricks.com/aws/en/ldp/developer/ldp-sql-ref-create-flow)
-defines the append branch as
-`INSERT [ONCE] INTO target_table BY NAME [ replace_using_spec ] query`, with
-`replace_using_spec` = `REPLACE USING ( column_name [, ...] ) SEQUENCE BY
-sequence_column`, and its Example 3 uses the pair. SQLFluff `main` at
-`33d8c8459` (measured 2026-09-19) does the opposite: it accepts
-`REPLACE USING (…)` with no `SEQUENCE BY` and rejects the documented pair.
-Found while reconciling
-[#8460](https://github.com/sqlfluff/sqlfluff/pull/8460) against the merged
-#8509; the corrected grammar already exists on #8460's branch (a two-token
-addition at `dialect_databricks.py:2465`). It lands either through the
-author's reduced rebase or as a follow-up PR. No corpus file exercises it,
-so it is recorded from the reference and #8460's fixture rather than from a
-failure count. The reference corpus now pins both halves:
-`create-flow.append-replace-using-sequence-by` must parse (it does not) and
-`create-flow.replace-using-without-sequence-by` must be rejected (it is
-accepted).
+*Re-measured 2026-11-29 against released SQLFluff 4.5.0 (2026-10-30), the
+corpus at `3f47618`. Entries cite "released 4.3.0" or `main` at an older
+commit where they were first written; every case id named below as rejected was
+re-run on 4.5.0 and still fails unless the entry says otherwise. Constructs
+that 4.5.0 now parses moved to "Landed". Two pull requests are merged on
+`main` but not in 4.5.0: [#8860](https://github.com/sqlfluff/sqlfluff/pull/8860)
+(the ALTER family, merged 2026-11-09) and
+[#8861](https://github.com/sqlfluff/sqlfluff/pull/8861) (`COPY INTO`, `LIST` and
+schema evolution on `INSERT` and `MERGE`, merged 2026-11-22). Entries they
+fix say so and stay open until the next release.*
 
-**`DROP MATERIALIZED VIEW`** is unparsable in the `databricks` dialect as of
-SQLFluff 4.3.0. Repro: `DROP MATERIALIZED VIEW mv;`. Found 2026-09-19 by the
-semantic-model tests in `sqlfluff-plugin-conventions`, not by this corpus —
-no corpus file needs it yet, so it is queued rather than claimed. Databricks
-documents the construct, so `DropViewStatementSegment` should accept the
-`MATERIALIZED` keyword the same way `CreateMaterializedViewStatementSegment`
-already exists; belongs in an upstream PR when picked up. Pinned by the
-reference corpus as `drop-view.materialized` and
-`drop-view.materialized-if-exists`.
-
-**Inline `FLOW` clauses on `CREATE STREAMING TABLE` are unparsable.** The
-[CREATE STREAMING TABLE reference](https://docs.databricks.com/aws/en/ldp/developer/ldp-sql-ref-create-streaming-table)
-gives the statement as
-`CREATE [OR REFRESH] [PRIVATE] STREAMING TABLE table_name [ … ] [ { flow_clause | AS query } ]`,
-with `flow_clause` one of `FLOW { INSERT [ONCE] BY NAME query | AUTO CDC … |
-REPLACE WHERE … | REPLACE USING ( column_name [, …] ) SEQUENCE BY sequence_column BY NAME query }`,
-and its examples use both `FLOW INSERT BY NAME` and
-`FLOW REPLACE USING (…) SEQUENCE BY … BY NAME`. The `databricks` dialect
-rejects every one of them: `PRIVATE` is patched onto
-`CreateTableStatementSegment` and the separate `CreateFlowStatementSegment`
-handles the statement form, so there is no FLOW clause on the table statement
-at all. Repro:
-`CREATE OR REFRESH STREAMING TABLE t FLOW INSERT BY NAME SELECT * FROM STREAM s;`.
-Found 2026-09-19 by the reference corpus
-(`create-streaming-table.inline-insert-flow`) — the first gap it found on its
-own, and exactly the class the scraped corpus cannot see: no published file
-uses the construct, so recall had nothing to fail on.
-
-**`CREATE CATALOG` covers only part of its clause set.** On `main` at
-`33d8c8459`, `CreateCatalogStatementSegment` accepts a name and `COMMENT`
+**`CREATE CATALOG` covers only part of its clause set.** On 4.5.0, `CreateCatalogStatementSegment` accepts a name and `COMMENT`
 only. The
 [CREATE CATALOG reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-catalog)
 documents five clause alternatives and a second production, and the rest are
@@ -75,15 +37,19 @@ rejected. Each repro is pinned by the reference corpus case named beside it:
 | `CREATE CATALOG c USING SHARE provider.share` | `create-catalog.using-share` |
 | `CREATE CATALOG c RETAIN DROPPED FOR 30 DAYS` | `create-catalog.retain-dropped-days` |
 | `CREATE CATALOG c DEFAULT COLLATION UTF8_BINARY` | `create-catalog.default-collation` |
-| `CREATE CATALOG c OPTIONS (k = 'v')` | `create-catalog.options` |
 | `CREATE FOREIGN CATALOG fc USING CONNECTION conn OPTIONS (k = 'v')` | `create-catalog.foreign` |
 
-`MANAGED LOCATION` is [#8511](https://github.com/sqlfluff/sqlfluff/pull/8511)'s
-territory; the other clauses have no pull request. The foreign-catalog
+`MANAGED LOCATION` landed in [#8511](https://github.com/sqlfluff/sqlfluff/pull/8511)
+(4.4.0); the other clauses have no pull request. The foreign-catalog
 production is a whole statement form, not a clause: it takes
 `USING CONNECTION` and `OPTIONS` both unbracketed, and the reference corpus
 rejects their partial forms (`create-catalog.foreign-without-connection`,
 `create-catalog.foreign-without-options`).
+
+The page also lists `OPTIONS ( … )` in the plain production, but a warehouse
+rejects `CREATE CATALOG c OPTIONS (k = 'v')` (`EXPLAIN`, 2026-11-29); only
+`CREATE FOREIGN CATALOG` takes it, so `create-catalog.options` is now a
+must-reject and the foreign cases carry the valid form.
 
 `CREATE SCHEMA` shares two of those clauses. `CREATE SCHEMA s DEFAULT
 COLLATION UTF8_BINARY` and `CREATE SCHEMA s RETAIN DROPPED FOR 14 DAYS` are
@@ -91,21 +57,6 @@ rejected on the same engine state, pinned by `create-schema.default-collation`
 and the `create-schema.retain-dropped-*` cases. The rest of the CREATE SCHEMA
 clause list parses, including `MANAGED LOCATION` — that clause was #8511's
 gap on CREATE CATALOG, not on CREATE SCHEMA.
-
-**`CREATE VIEW` lost its data-source production.** The
-[CREATE VIEW reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-view)
-gives a second production, `CREATE [ OR REPLACE ] [ GLOBAL ] TEMPORARY VIEW
-[ IF NOT EXISTS ] view_name [ column_list ] USING data_source [ OPTIONS
-( option_key [ = ] option_value [, ...] ) ]`, and it is rejected by
-`databricks` — `TemporaryViewUsingSegment` is not part of the rewritten
-`CreateViewStatementSegment`, though `sparksql` still carries `USING` and
-`OPTIONS`. That is the same #7405 rewrite whose LIVE/STREAMING loss #8513
-repairs, and #8513 does not restore these. Repro:
-`CREATE TEMPORARY VIEW v USING csv OPTIONS (path '/data');` — cases
-`create-view.using-data-source`, `create-view.using-data-source-without-options`
-and `create-view.using-data-source-equals`. The parenthesised clause list
-`WITH ( SCHEMA BINDING )` from the `with_clause` production is rejected too
-(`create-view.with-parenthesised-clause`). No pull request covers either.
 
 **`CREATE TABLE` rejects two documented table clauses and accepts three
 non-conforming forms.** The
@@ -206,7 +157,9 @@ characteristic family as CREATE TABLE, ALTER TABLE and CREATE SCHEMA. Pinned
 by `create-function.*`; found 2026-09-20 by the Tier 2 batch; no corpus file
 uses any of the seven.
 
-**`MERGE WITH SCHEMA EVOLUTION` is rejected.** The
+**`MERGE WITH SCHEMA EVOLUTION` is rejected** on 4.5.0 (fixed on `main` by
+[#8861](https://github.com/sqlfluff/sqlfluff/pull/8861), merged 2026-11-22, per its
+title; not re-measured on `main`). The
 [MERGE INTO reference](https://docs.databricks.com/aws/en/sql/language-manual/delta-merge-into)
 gives the statement start as `MERGE [ WITH SCHEMA EVOLUTION ] INTO
 target_table_name …`, and documents the clause (Databricks Runtime 15.2+) as
@@ -219,7 +172,9 @@ by the Tier 2 batch. The rest of the MERGE grammar — all three WHEN branches,
 the DELETE / UPDATE SET / INSERT actions, `EXCEPT`, aliases and a leading CTE —
 parses and is pinned green.
 
-**`COPY INTO` is unsupported by the databricks dialect.** The
+**`COPY INTO` is unsupported by the databricks dialect** on 4.5.0 (added on
+`main` by [#8861](https://github.com/sqlfluff/sqlfluff/pull/8861), merged
+2026-11-22; not in a release yet). The
 [COPY INTO reference](https://docs.databricks.com/aws/en/sql/language-manual/delta-copy-into)
 defines `COPY INTO target_table [ BY POSITION | ( col_name … ) ] FROM {
 source_clause | ( SELECT … FROM source_clause ) } FILEFORMAT = data_source
@@ -257,7 +212,8 @@ modes: `VACUUM t FULL` and `VACUUM t LITE`. Pinned as `vacuum.full` and
 vacuous until the modes land. Recorded 2026-09-20 by the Tier 2 batch.
 
 **`INSERT … WITH SCHEMA EVOLUTION` and the `REPLACE ON` alternative are
-rejected.** The
+rejected** on 4.5.0 (`WITH SCHEMA EVOLUTION` is fixed on `main` by
+[#8861](https://github.com/sqlfluff/sqlfluff/pull/8861), merged 2026-11-22). The
 [INSERT reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-dml-insert-into)
 has four alternatives. The first three parse — `INTO`/`OVERWRITE`,
 `PARTITION`, a column list or `BY NAME`, `REPLACE WHERE` and `REPLACE USING`
@@ -380,8 +336,11 @@ parse, but adding the limit fails:
 n+1 FROM r) SELECT * FROM r` is rejected. Pinned by `cte.recursion-limit`.
 Recorded 2026-09-20 by the Tier 3 batch.
 
-**The ALTER family is mostly unsupported.** Seven `ALTER` statements have no
-grammar in the `databricks` dialect, so every documented form is rejected:
+**The ALTER family is mostly unsupported on 4.5.0.** The family landed on
+`main` in [#8860](https://github.com/sqlfluff/sqlfluff/pull/8860) (merged
+2026-11-09), which no release carries yet. Until then seven `ALTER` statements
+have no grammar in the `databricks` dialect, so every documented form is
+rejected:
 `ALTER CONNECTION` (`alter-connection.*`), `ALTER CREDENTIAL`,
 `ALTER EXTERNAL LOCATION`, `ALTER PROVIDER`, `ALTER RECIPIENT`,
 `ALTER SHARE` and `ALTER STREAMING TABLE`. `ALTER CATALOG` and
@@ -394,91 +353,88 @@ throughout and are pinned. `ALTER DATABASE` is a documented alias of
 `ALTER SCHEMA` with no syntax block of its own, so it is `n/a` in the
 coverage tracker. Recorded 2026-09-20 by the DDL batch.
 
-**`CREATE POLICY` and `CREATE PROCEDURE` are unsupported.** Neither has a
-grammar in the `databricks` dialect, so every documented form is rejected:
-the row-filter, column-mask and grant policy bodies (`create-policy.*`) and
-the parameterised procedure with its compound-statement body
-(`create-procedure.*`). Recorded 2026-09-20 by the DDL batch.
+**`CREATE POLICY` is unsupported.** It has no grammar in the `databricks`
+dialect, so the column-mask and grant policy bodies (`create-policy.*`) are
+rejected on 4.5.0. `CREATE PROCEDURE` with its compound-statement body landed
+with SQL scripting in [#8847](https://github.com/sqlfluff/sqlfluff/pull/8847)
+(4.5.0). Recorded 2026-09-20 by the DDL batch; re-checked 2026-11-29.
 
-**Nine `DROP` statements are unsupported, and `DROP TABLE … FORCE` is
+**Eight `DROP` statements are unsupported, and `DROP TABLE … FORCE` is
 partial.** `DROP CONNECTION`, `DROP CREDENTIAL`, `DROP EXTERNAL LOCATION`,
-`DROP POLICY`, `DROP PROCEDURE`, `DROP PROVIDER`, `DROP RECIPIENT`,
-`DROP SHARE` and `DROP VARIABLE` have no grammar, so every documented form
-is rejected. `DROP TABLE t` and `DROP TEMPORARY TABLE t` parse, but the
-`FORCE` option does not: `DROP TABLE IF EXISTS t FORCE` is rejected. Pinned
-by `drop-table.*`. `DROP CATALOG`, `DROP FUNCTION`, `DROP SCHEMA` and
-`DROP VOLUME` parse throughout. `DROP DATABASE` is a documented alias of
-`DROP SCHEMA` with no syntax block, so it is `n/a`. `CREATE FUNCTION
-(External)`, `CREATE TABLE (Hive format)`, `CREATE TABLE LIKE` and
-`CREATE TABLE CLONE` also parse and are pinned. Recorded 2026-09-20 by the
-DDL batch.
+`DROP POLICY`, `DROP PROVIDER`, `DROP RECIPIENT`, `DROP SHARE` and
+`DROP VARIABLE` have no grammar, so every documented form is rejected on
+4.5.0. (`DROP PROCEDURE` landed in
+[#8847](https://github.com/sqlfluff/sqlfluff/pull/8847).) `DROP TABLE t` and
+`DROP TEMPORARY TABLE t` parse, but the `FORCE` option does not: `DROP TABLE
+IF EXISTS t FORCE` is rejected. Pinned by `drop-table.*`. `DROP CATALOG`,
+`DROP FUNCTION`, `DROP SCHEMA` and `DROP VOLUME` parse throughout. `DROP
+DATABASE` is a documented alias of `DROP SCHEMA` with no syntax block, so it
+is `n/a`. `CREATE FUNCTION (External)`, `CREATE TABLE (Hive format)`,
+`CREATE TABLE LIKE` and `CREATE TABLE CLONE` also parse and are pinned.
+Recorded 2026-09-20 by the DDL batch; re-checked 2026-11-29.
 
-**`REFRESH FOREIGN`, both `REFRESH` forms, `SET TAG`, `UNSET TAG` and
-`UNDROP` are unsupported, with four partial forms.** Each of these has no
-grammar in the `databricks` dialect, so every documented form is rejected:
-`REFRESH FOREIGN` (`refresh-foreign.*`), `REFRESH MATERIALIZED VIEW` /
-`REFRESH [STREAMING] TABLE` (`refresh.*`), `SET TAG` (`set-tag.*`),
-`UNSET TAG` (`unset-tag.*`) and `UNDROP` (`undrop.*`). Four statements are
-partial: `DECLARE a, b INT` is rejected while the single-name and no-type
-forms parse (`declare-variable.*`); `REPAIR TABLE t` is rejected while
-`MSCK REPAIR TABLE t` parses, but `MSCK REPAIR TABLE t SYNC METADATA` does
-not (`repair-table.*`); `SET CATALOG c` is rejected while `USE CATALOG c`
-parses (`use-catalog.*`). Two over-acceptances are pinned: `REFRESH FOREIGN`
-alone parses with `FOREIGN` taken as an alias
+**`REFRESH FOREIGN`, both `REFRESH` forms, `UNDROP` and `REPAIR TABLE` are
+unsupported.** Each has no grammar in the `databricks` dialect, so every
+documented form is rejected on 4.5.0: `REFRESH FOREIGN`
+(`refresh-foreign.*`), `REFRESH MATERIALIZED VIEW` / `REFRESH [STREAMING]
+TABLE` (`refresh.*`) and `UNDROP` (`undrop.*`). `REPAIR TABLE t` is
+rejected while `MSCK REPAIR TABLE t` parses, and `MSCK REPAIR TABLE t SYNC
+METADATA` does not (`repair-table.*`). Two over-acceptances are still pinned:
+`REFRESH FOREIGN` alone parses with `FOREIGN` taken as an alias
 (`refresh-foreign.without-type`), and `USE SCHEMA` without a name parses
 (`use-schema.without-name`). `COMMENT ON` and `TRUNCATE TABLE` parse
 throughout. `USE DATABASE` is a documented alias of `USE SCHEMA` with no
-syntax block, so it is `n/a`. Recorded 2026-09-20 by the DDL batch.
+syntax block, so it is `n/a`. Landed since the 4.3.0 measurement: `SET TAG`
+and `UNSET TAG` and `SET CATALOG` ([#8862](https://github.com/sqlfluff/sqlfluff/pull/8862)),
+and `DECLARE a, b INT` ([#8847](https://github.com/sqlfluff/sqlfluff/pull/8847)),
+all 4.5.0. Recorded 2026-09-20 by the DDL batch; re-checked 2026-11-29.
 
-**SQL scripting is unsupported.** All twelve control-flow statements have no
-grammar in the `databricks` dialect, so every documented form is rejected:
-the `BEGIN … END` compound statement, `CASE`, `FOR`, `GET DIAGNOSTICS`,
-`IF`, `ITERATE`, `LEAVE`, `LOOP`, `REPEAT`, `RESIGNAL`, `SIGNAL` and
-`WHILE` (pinned as `compound-stmt.*`, `case-stmt.*`, `for-stmt.*`,
-`get-diagnostics.*`, `if-stmt.*`, `iterate-stmt.*`, `leave-stmt.*`,
-`loop-stmt.*`, `repeat-stmt.*`, `resignal-stmt.*`, `signal-stmt.*` and
-`while-stmt.*`). Recorded 2026-09-20 by the final batch.
+**`ALTER GROUP` is unsupported.** The rest of the group and share security
+surface — `CREATE GROUP`, `DROP GROUP`, `DENY`, `GRANT`/`REVOKE … ON SHARE`,
+`MSCK REPAIR … PRIVILEGES`, `SHOW GRANTS ON SHARE` and `SHOW GRANTS TO
+RECIPIENT` — landed in [#8862](https://github.com/sqlfluff/sqlfluff/pull/8862)
+(4.5.0). `ALTER GROUP g ADD GROUP h` is still rejected on 4.5.0 (pinned by
+`alter-group.*`); the ALTER family
+[#8860](https://github.com/sqlfluff/sqlfluff/pull/8860) merged 2026-11-09 and
+is not in a release yet. Re-checked 2026-11-29.
 
-**The group and share security statements are unsupported.** `ALTER GROUP`,
-`CREATE GROUP`, `DENY`, `DROP GROUP`, `GRANT … ON SHARE`,
-`MSCK REPAIR … PRIVILEGES`, `REVOKE … ON SHARE`, `SHOW GRANTS ON SHARE` and
-`SHOW GRANTS TO RECIPIENT` have no grammar in the `databricks` dialect, so
-every documented form is rejected. Recorded 2026-09-20 by the final batch.
+**Over-acceptance: `GRANT … ON SHARE` without a recipient parses.** Once
+`GRANT … ON SHARE` landed in #8862, the reference corpus case
+`grant-share.without-recipient` flipped from caught to accepted:
+`GRANT SELECT ON SHARE s TO RECIPIENT` (no recipient name) parses on 4.5.0,
+while the full form `GRANT SELECT ON SHARE s TO RECIPIENT r` is the documented
+one. First seen in the 4.5.0 baseline refresh, 2026-11-29.
 
-**`CREATE TABLE … FLOW` and `GRANT ON ANY FILE` are partial gaps.** On the
+**`CREATE TABLE … FLOW` is a partial gap.** On the
 [pipeline CREATE TABLE … FLOW page](https://docs.databricks.com/aws/en/ldp/developer/ldp-sql-ref-create-table-flow)
-the `FLOW INSERT [ONCE] BY NAME query` clause and the standalone
-`CREATE FLOW … AS INSERT INTO … BY NAME` form are rejected (`create-table-flow.*`),
-while `AUTO CDC …` flow bodies, the pipeline `CREATE MATERIALIZED VIEW`,
-`CREATE TEMPORARY VIEW` and pipeline `CREATE VIEW` all parse. On the
-[Hive metastore privileges page](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-privileges-hms)
-`GRANT READ FILES ON ANY FILE` is rejected (`privileges-hms.any-file`) while
-the table and schema securables parse. One over-acceptance: `IDENTIFIER()`
-with no argument parses (`identifier-clause.without-argument`). Recorded
-2026-09-20 by the final batch.
+the `FLOW INSERT [ONCE] BY NAME query` clause is rejected on 4.5.0
+(`create-table-flow.basic`, `.once`, `.with-partition`), while the
+standalone `CREATE FLOW … AS INSERT INTO … BY NAME` form parses (landed with
+[#8460](https://github.com/sqlfluff/sqlfluff/pull/8460)/[#8509](https://github.com/sqlfluff/sqlfluff/pull/8509)),
+as do `AUTO CDC …` flow bodies, the pipeline `CREATE MATERIALIZED VIEW`,
+`CREATE TEMPORARY VIEW` and pipeline `CREATE VIEW`. `GRANT READ FILES ON ANY
+FILE` ([#8862](https://github.com/sqlfluff/sqlfluff/pull/8862)) and the
+`IDENTIFIER()` over-acceptance ([#8846](https://github.com/sqlfluff/sqlfluff/pull/8846))
+landed in 4.5.0. Recorded 2026-09-20 by the final batch; re-checked 2026-11-29.
 
-**The auxiliary `SHOW` and `DESCRIBE` surface is partly unsupported.**
-Wholly rejected statements: `SYNC`, `LIST`, `CALL`, `SET RECIPIENT`,
-`ANALYZE TABLE … COMPUTE STORAGE METRICS`, `DESCRIBE EXTERNAL LOCATION`,
-`DESCRIBE POLICY`, `SHOW ALL IN SHARE`, `SHOW CATALOGS`, `SHOW CONNECTIONS`,
-`SHOW CREDENTIALS`, `SHOW EXTERNAL LOCATIONS`, `SHOW GROUPS`,
-`SHOW POLICIES`, `SHOW PROCEDURES`, `SHOW PROVIDERS`, `SHOW RECIPIENTS`,
-`SHOW SHARES`, `SHOW SHARES IN PROVIDER`, `SHOW TABLES DROPPED` and
-`SHOW USERS` (pinned as `<statement>.*`). Four are partial: `DESC CATALOG
-EXTENDED` and `DESC PROCEDURE EXTENDED` are rejected while the plain
-`DESCRIBE` forms parse; `DESCRIBE STORAGE CREDENTIAL c` is rejected while
-`DESCRIBE CREDENTIAL c` parses; and `SHOW COLUMNS FROM t FROM s` is rejected
-while `SHOW COLUMNS IN t` parses. Several over-acceptances are pinned: the
-object name is optional in the `DESCRIBE` forms (`describe-*.without-name`)
-and the `ON` target is optional in `SHOW POLICIES`
-(`show-policies.without-target`). Everything else in the section parses —
-`ANALYZE … COMPUTE STATISTICS`, `CACHE TABLE`, `CLEAR CACHE`,
-`REFRESH CACHE`/`FUNCTION`/`TABLE`, `UNCACHE TABLE`, `SHOW CREATE TABLE`,
-`SHOW FUNCTIONS`, `SHOW PARTITIONS`, `SHOW SCHEMAS`, `SHOW TABLES`,
-`SHOW TBLPROPERTIES`, `SHOW VIEWS`, `SHOW VOLUMES`, `RESET`, `SET`,
-`SET TIME ZONE` and `SET variable`. `DESCRIBE DATABASE` and
-`SHOW DATABASES` are alias pages with no syntax block, so they are `n/a`.
-Recorded 2026-09-20 by the final batch.
+**The auxiliary `SHOW` and `DESCRIBE` surface is mostly supported; three
+statements are not.** `SYNC`, `LIST` and `ANALYZE TABLE … COMPUTE STORAGE
+METRICS` are rejected on 4.5.0 (pinned as `sync.*`, `list.*` and the `analyze`
+case). `LIST` is on `main` via
+[#8861](https://github.com/sqlfluff/sqlfluff/pull/8861) (merged 2026-11-22),
+which is not in a release yet. Everything else this entry once listed landed in
+[#8862](https://github.com/sqlfluff/sqlfluff/pull/8862) and
+[#8847](https://github.com/sqlfluff/sqlfluff/pull/8847) (4.5.0): `CALL`,
+`SET RECIPIENT`, `DESCRIBE EXTERNAL LOCATION`/`POLICY`, `DESC CATALOG
+EXTENDED`, `DESC PROCEDURE EXTENDED`, `DESCRIBE STORAGE CREDENTIAL`, `SHOW
+COLUMNS FROM t FROM s` and the `SHOW` family. The object name is still
+optional in the `DESCRIBE` forms (`describe-catalog.without-name`,
+`describe-credential.without-name`, `describe-external-location.without-name`,
+`describe-procedure.without-name`) and the target in `DESCRIBE POLICY`
+(`describe-policy.without-target`), so those over-acceptances remain, as does
+`set-recipient.without-name`. `DESCRIBE DATABASE` and `SHOW DATABASES` are
+alias pages with no syntax block, so they are `n/a`. Recorded 2026-09-20 by
+the final batch; re-checked 2026-11-29.
 
 **The Unity Catalog connectivity and sharing DDL is unsupported.** Four
 statements have no grammar in the `databricks` or `sparksql` dialect, so
@@ -498,191 +454,32 @@ These are the same class as the `COPY INTO` gap above — a whole statement
 missing rather than a bracketed clause — and their partial rejections report
 vacuous until a grammar lands. Recorded 2026-09-20 by the Tier 2 batch.
 
-**Per-field `NOT NULL` and `COLLATE` are rejected in `STRUCT` types.** The
-[STRUCT type reference](https://docs.databricks.com/aws/en/sql/language-manual/data-types/struct-type)
-gives the field production as
-`fieldName [:] fieldType [NOT NULL] [COLLATE collationName] [COMMENT str]`,
-inside `STRUCT < [ … ] >`. `COMMENT str` parses; `NOT NULL` and
-`COLLATE collationName` do not. Repros:
-`CREATE TABLE t (s STRUCT<a: INT NOT NULL>)` and
-`CREATE TABLE t (s STRUCT<a: STRING COLLATE UTF8_BINARY>)`. Pinned by the
-reference corpus as `struct.not-null`, `struct.not-null-with-comment` and
-`struct.collate`; the partial forms `STRUCT<a: INT NOT>` and
-`STRUCT<a: STRING COLLATE>` are pinned too, but report vacuous until the gap
-closes. Found 2026-09-19 by the Tier 1.5 batch; no corpus file uses either
-clause, so it is recorded from the reference.
-
-**The JSON path `[ * ]` wildcard is rejected.** The
-[JSON path expression reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-json-path-expression)
-gives the accessor production as
-`{ { identifier | [ field ] | [ * ] | [ index ] } [ . identifier | [ field ] | [ * ] | [ index ] ] [...] }`,
-and the page navigates arrays with it in its own examples. SQLFluff `main` at
-`33d8c8459` rejects every probed position, including the documented shape
-`SELECT raw:store.book[*] FROM t`; `[0]` and `['field']` in the same position
-parse. Pinned by `json-path.star`. The page notes `[ * ]` is not supported
-for `VARIANT`, and the case navigates a STRING path. Found 2026-09-19 by the
-reference corpus, the first gap of the Tier 1.5 batch — the tier was expected
-to be pure regression-pinning, and its probes had not covered `[ * ]`.
-
-**Delimited identifiers are rejected in a JSON path.** The
-[same reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-json-path-expression)
-shows backticked field names in its delimiter examples ("Use backticks to
-escape special characters"), and its `identifier` production links to the
-identifiers page, where a delimited identifier is a spelling of the same
-production. SQLFluff `main` rejects a JSON path field written as a delimited
-identifier, with or without characters that need escaping:
-``SELECT raw:`full name` FROM t``, ``SELECT raw:`owner` FROM t`` and
-``SELECT raw:`fb:testid` FROM t`` are all rejected, while the plain
-identifier parses. Pinned by `json-path.delimited-identifier`. Also found
-2026-09-19 by the Tier 1.5 batch.
-
-**`DESCRIBE history.tbl` is rejected while `DESCRIBE TABLE` is accepted.**
-A qualified table whose first part is `history` collides with the
-`DESCRIBE HISTORY` statement prefix. The
-[reserved words reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-reserved-words)
-states Databricks "does not formally disallow any specific literals from being
-used as identifiers", and `history` is not in the alias-only exception list, so
-the rejection is a false positive on a legal table name. Repros on `main` at
-`33d8c8459`:
-
-| form | result |
-| --- | --- |
-| `DESCRIBE history.tbl;` | rejected at position 1 |
-| `DESCRIBE TABLE history.tbl;` | parses |
-| ``DESCRIBE `history`.tbl;`` | parses |
-| `DESCRIBE HISTORY tbl;` | parses (the statement, #8510) |
-
-Found 2026-09-19 by the sqlglot differential (`make diff`), which reproduces
-sqlglot's own fixture `tests/dialects/test_databricks.py:38`; verified against
-`main` in the `.venv-main` worktree. Pinned by the reference corpus as
-`describe-table.qualified-history` once the identifiers page is transcribed.
-Fixed on `fix/sparksql-identifier-false-positives` (pushed 2026-09-20): the
-`DescribeObjectGrammar` exclusion of `HISTORY`/`DETAIL` is gone, and the
-Delta statements are tried before the general DESCRIBE instead, so the
-collision resolves by fall-through rather than by exclusion.
-
-**`SELECT * FROM stream` is rejected for a table named `stream`.** `STREAM` is
-part of the `FROM STREAM <function>` relation spelling, and the dialect
-reserves it in table position, but the
-[reserved words reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-reserved-words)
-does not list it among the words that need backticks. Repros on `main` at
-`33d8c8459`:
-
-| form | result |
-| --- | --- |
-| `SELECT * FROM stream;` | rejected at `FROM stream` |
-| `SELECT * FROM \`stream\`;` | parses |
-| `SELECT 1 FROM t AS stream;` | parses (alias position is fine) |
-
-Same discovery path as the entry above (sqlglot fixture
-`tests/dialects/test_databricks.py:33`). The fix belongs with the `STREAM`
-keyword handling that #8509 touched, not in the lexer. Fixed on
-`fix/sparksql-identifier-false-positives` (pushed 2026-09-20): `STREAM` is
-a prefix keyword only when a table expression follows it, in both the
-keyword position and the fallthrough.
-
-**`left` and `right` are globally reserved in `databricks`, undoing a merged
-`sparksql` fix.** #8050 (merged 2026-07-07) treats LEFT/RIGHT as
-non-reserved in `sparksql` so they can be lambda variables (#5004), with the
-comment that `JoinTypeKeywordsGrammar` still matches them so `LEFT|RIGHT
-[OUTER] JOIN` keeps working. `databricks` never got it: the dialect clears the
-inherited set and installs its own, `databricks_dialect.sets(
-"reserved_keywords").clear()` / `.update(RESERVED_KEYWORDS)`
-(`dialect_databricks.py:54-55`), and that list contains `LEFT` and `RIGHT`
-(`dialect_databricks_keywords.py:15,19`). The
-[reserved words reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-reserved-words)
-puts them only in the alias-only list -- they need backticks *as a table
-alias*, not everywhere. Repros on `main` at `33d8c8459`:
-
-| form | databricks | sparksql |
-| --- | --- | --- |
-| `SELECT array_sort(ARRAY(3, 1), (left, right) -> CASE WHEN left < right THEN -1 ELSE 1 END);` | rejected | parses |
-| `SELECT left FROM t;` | rejected | parses |
-| `SELECT * FROM left;` | rejected | parses |
-| `SELECT * FROM t AS left;` | rejected (correct -- alias needs backticks) | rejected |
-
-Found 2026-09-19 by `scripts/fuzz_variants.py keywords`, with the regression
-confirmed by the databricks-vs-sparksql comparison. The fix is to drop
-LEFT/RIGHT from `RESERVED_KEYWORDS` and enforce the alias restriction where
-aliases are parsed. Pinned by the reference corpus as
-`array-sort.lambda-keyword-parameters`. Fixed on
-`fix/databricks-unreserve-identifiers` (verified +1 must-parse, suite 7038,
-corpus `sqlfluff-sparksql` 124→125, mutation 1327/1327); the branch is pushed
-and held for a PR slot while the throttle holds.
-
-**Parenthesised set-operation operands are rejected.** The
-[set operators reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-qry-select-setops)
-shows `(SELECT c FROM number1) INTERSECT (SELECT c FROM number2)` in its own
-examples, and the scraped corpus fails it too (Spark's `q87.sql`, the
-`EXCEPT DISTINCT` entries). Repro on `main` at `33d8c8459`:
-`(SELECT c FROM number1) EXCEPT (SELECT c FROM number2);` is rejected, while
-the same query without per-operand parentheses parses.
-[#8523](https://github.com/sqlfluff/sqlfluff/pull/8523) (open, 2026-09-19)
-adds the `DISTINCT` qualifier on `EXCEPT`/`MINUS` but not parenthesised
-operands, so this is unclaimed. Found by the sqlglot round-trip probe; pinned
-by `set-operators.parenthesised-operands`. The cause was the `EXCEPT` guard
-meant for wildcard exclusions (`SELECT * EXCEPT (col)`), which refused any
-bracketed operand; narrowed on
-`fix/sparksql-parenthesised-set-operands` (verified +1 must-parse, suite
-7030, rejection 1327/1327) — pushed, awaiting a PR slot.
-
-**`KEYS`, `PIVOT` and `WINDOW` are rejected as unquoted column aliases.** The
-[reserved words reference](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-reserved-words)
-lists only seventeen words that cannot be an unquoted table alias, and none of
-these is among them; Spark's grammar declares all three non-reserved, and
-sqlglot parses all three as aliases. Repros on `main` at `33d8c8459`:
-`SELECT a AS KEYS FROM t;`, `SELECT a AS PIVOT FROM t;`,
-`SELECT a AS WINDOW FROM t;` are all rejected at `AS`, while `FETCH` and
-`OVERLAPS` behave the same way. Found 2026-09-19 by
-`scripts/fuzz_variants.py keywords`; no upstream issue found for the alias
-position. Fixed together with LEFT/RIGHT on
-`fix/databricks-unreserve-identifiers`: the alias grammar is split so an
-explicit `AS` alias may use the three, while an implicit alias still cannot
-consume a following clause keyword.
-
-**A `%`-prefixed `-- MAGIC` line inside a magic cell ends the cell.**
-Databricks notebook source marks every line of a magic cell with
-`-- MAGIC`; the language is named by the first directive, and a later line
-may also start with `%` — an `%md` cell quoting `%pip`, for example. The
-grammar allowed only plain body lines after the directive, so the
-`%`-prefixed line ended the cell and the rest of the file was unparsable.
-Repro:
+**A `-- MAGIC` line with a trailing space, or a cell ending in a standalone
+directive, swallows the blank line the `command` separator needs.** The
+`%`-prefixed body-line half of this entry landed
+([#8545](https://github.com/sqlfluff/sqlfluff/pull/8545), 4.5.0); the lexer
+half did not. `magic_start` consumes its trailing `(\r?\n)`, and the `[^%]`
+in `magic_single_line` / `magic_line` can match a newline, so the next
+statement is unparsable. Repro on released 4.5.0:
 
 ```
--- MAGIC %md
--- MAGIC Some prose quoting a magic command:
--- MAGIC %pip within a Python notebook.
+-- Databricks notebook source
+-- MAGIC %fs rm -r /x␠
+
+-- COMMAND ----------
+
+SELECT 1;
 ```
 
-Found 2026-09-20 by the corpus (`dbx-learn-databricks`
-`my_streaming_table.sql`, a cell quoting a `%pip` warning). Fixed on
-`fix/databricks-magic-cell-percent-line` (pushed): directive-shaped lines
-are body text once a cell is open, and the corpus file parses
-(`dbx-learn-databricks` 43/46 → 44/46, zero regressions).
-
-Two adjacent lexer-regex quirks are **fixed** on
-`fix/databricks-magic-cell-boundaries` (the branch also carries the
-`%`-prefixed-line grammar change, so the whole notebook boundary surface is
-one PR):
-
-- `magic_start` consumed its trailing `(\r?\n)`, and the `[^%]` in
-  `magic_single_line` / `magic_line` could match one. A `-- MAGIC` line
-  with a trailing space, or a cell whose last line is a standalone
-  directive, therefore swallowed the blank line the `command` separator
-  needs and the next statement was unparsable. The two corpus cases are the
-  `dbx-devrel` SCD file (`-- MAGIC %fs rm -r …` with a trailing space) and
-  a cell ending in `-- MAGIC %fs`.
-- Fixing it means matching only `[^\n%]` in the line bodies and leaving the
-  newline to the lexer. Those regexes are baked into the Rust lexer at
-  build time, so a local measurement needs `utils/rustify.py build` plus a
-  `maturin develop` rebuild; upstream CI does that as part of installing
-  the package.
-
-With the boundary fixed, the SCD file parses past the magic cells and now
-fails later, on `COPY INTO` (line 151) — a different, already-queued gap,
-not a regression. The boundary cases are pinned in `databricks_test.py`
-rather than in a fixture, because pre-commit strips the trailing space one
-of them is made of.
+where `␠` is a trailing space; the same file without it parses. The corpus
+case is the `dbx-devrel` SCD notebook, which still fails at the `CREATE
+DATABASE` after its `-- MAGIC %fs rm -r …` line. A fix exists on
+`fix/databricks-magic-cell-boundaries` (match only `[^\n%]` in the line bodies
+and leave the newline to the lexer); those regexes are baked into the Rust
+lexer, so a local measurement needs `utils/rustify.py build` plus a
+`maturin develop` rebuild. The boundary cases are pinned in
+`databricks_test.py` rather than in a fixture, because pre-commit strips the
+trailing space one of them is made of. Re-checked 2026-11-29.
 
 **Over-acceptance: `GRANT ALL PRIVILEGES, SELECT` parses.** The
 [GRANT reference](https://docs.databricks.com/aws/en/sql/language-manual/security-grant)
@@ -721,6 +518,9 @@ What is left is not dialect work:
   functions), not in core.
 
 ### Notes on the three that were mis-recorded
+
+All three are merged (#8515, #8517 and #8507 with #8545, in 4.5.0 or earlier);
+the notes are kept for the lesson, and "until #8515 merges" below is history.
 
 **`EXECUTE IMMEDIATE` was missing entirely**, not only its `USING` clause.
 Even `EXECUTE IMMEDIATE 'SELECT 1';` was unparsable. Apache Spark's reference
@@ -771,13 +571,13 @@ language alias, and it lexes fine.
 Databricks SQL warehouse rejects with `PARSE_SYNTAX_ERROR` (method and
 evidence in its header). Most come from SQLFluff's own fixtures, which are
 written to pass SQLFluff, not to be checked against the engine. On SQLFluff
-`main` (`7b0270317`) the `databricks` dialect accepts every one of the
-following, so each is an **over-acceptance**: broken SQL that review would not
+`main` (`7b0270317`) and released 4.5.0 the `databricks` dialect accepts every one
+of the following, so each is an **over-acceptance**: broken SQL that review would not
 catch. Each has a minimal pair that Databricks accepts, in parentheses.
 
 | construct | corpus file(s) | valid spelling |
 | --- | --- | --- |
-| `FROM (DESCRIBE DETAIL t)` | `dbx-lakeflow-connector` `workshop/demo_queries.sql` (ours, [#8514](https://github.com/sqlfluff/sqlfluff/pull/8514); a fix branch exists locally, not yet a PR) | `FROM (DESCRIBE HISTORY t)` |
+| `FROM (DESCRIBE DETAIL t)` | `dbx-lakeflow-connector` `workshop/demo_queries.sql` (ours, [#8514](https://github.com/sqlfluff/sqlfluff/pull/8514), merged) | `FROM (DESCRIBE HISTORY t)` |
 | `CREATE VIEW v WITH METRICS AS SELECT …` | `sqlfluff-databricks` `create_view.sql` | `WITH METRICS LANGUAGE YAML AS $$…$$` |
 | `CREATE TABLE … CLUSTER BY NONE` | `sqlfluff-databricks` `create_table.sql`, `sqlfluff-sparksql` `create_table_datasource.sql` | `ALTER TABLE t CLUSTER BY NONE`; `CREATE TABLE … CLUSTER BY AUTO` |
 | `GRANT … TO 'principal'`, `REVOKE … FROM 'principal'` | `sqlfluff-databricks` `grant_permissions.sql`, `revoke_permissions.sql` | backticked principal |
@@ -848,12 +648,13 @@ refuses the keyword as a terminator (it requires whitespace before an
 all-alphabetic terminator), so the keyword is consumed as an **implicit alias**
 and the rest of the statement is unparsable:
 
-| statement | released 4.3.0 / `main` |
+| statement | released 4.3.0 and 4.5.0 |
 | --- | --- |
 | `SELECT (a) FROM t;` | parses |
 | `SELECT (a)FROM t;` | `FROM` parsed as `alias_expression: naked_identifier 'FROM'` |
 
-It reproduces on `ansi`, `sparksql` and `databricks`, and on released 4.3.0.
+It reproduces on `ansi`, `sparksql` and `databricks`, and on released 4.3.0 and
+4.5.0 (`dbx-devrel/Generating Surrogate Keys.sql` still fails there).
 The fix drops the whitespace requirement after `)`, `]` or `}` — a closing
 bracket is already an unambiguous code boundary — in both engines
 (`greedy_match` in Python and `is_preceded_by_whitespace` in Rust, which the
@@ -873,21 +674,35 @@ Recorded so they are not re-investigated:
 
 ## Landed
 
-| PR | construct | state |
+| PR | construct | first release |
 | --- | --- | --- |
-| [#8507](https://github.com/sqlfluff/sqlfluff/pull/8507) | magic cell body after a single-line directive | **merged** |
-| [#8508](https://github.com/sqlfluff/sqlfluff/pull/8508) | materialized view declaring only expectations | **merged** |
-| [#8509](https://github.com/sqlfluff/sqlfluff/pull/8509) | `PRIVATE` streaming tables, `CREATE FLOW` append flows (closes #8455) | **merged** |
-| [#8510](https://github.com/sqlfluff/sqlfluff/pull/8510) | `DESC HISTORY` / `DESC DETAIL` | **merged** |
-| [#8511](https://github.com/sqlfluff/sqlfluff/pull/8511) | `CREATE CATALOG … MANAGED LOCATION` | open |
-| [#8512](https://github.com/sqlfluff/sqlfluff/pull/8512) | `READ`/`WRITE VOLUME` privileges, `VOLUME` securable | open |
-| [#8513](https://github.com/sqlfluff/sqlfluff/pull/8513) | `LIVE` / `STREAMING LIVE` views | open |
-| [#8514](https://github.com/sqlfluff/sqlfluff/pull/8514) | `DESCRIBE HISTORY` / `DESCRIBE DETAIL` as relations | open |
-| [#8515](https://github.com/sqlfluff/sqlfluff/pull/8515) | `EXECUTE IMMEDIATE` | open |
-| [#8516](https://github.com/sqlfluff/sqlfluff/pull/8516) | `SHOW GRANTS` | open |
-| [#8517](https://github.com/sqlfluff/sqlfluff/pull/8517) | `CONVERT TO DELTA <table>` | open |
+| [#8507](https://github.com/sqlfluff/sqlfluff/pull/8507) | magic cell body after a single-line directive | 4.4.0 |
+| [#8508](https://github.com/sqlfluff/sqlfluff/pull/8508) | materialized view declaring only expectations | 4.4.0 |
+| [#8509](https://github.com/sqlfluff/sqlfluff/pull/8509) | `PRIVATE` streaming tables, `CREATE FLOW` append flows (closes #8455) | 4.4.0 |
+| [#8510](https://github.com/sqlfluff/sqlfluff/pull/8510) | `DESC HISTORY` / `DESC DETAIL` | 4.4.0 |
+| [#8511](https://github.com/sqlfluff/sqlfluff/pull/8511) | `CREATE CATALOG … MANAGED LOCATION` | 4.4.0 |
+| [#8460](https://github.com/sqlfluff/sqlfluff/pull/8460) | `REPLACE USING (…)` requires `SEQUENCE BY` in `CREATE FLOW` | 4.4.0 |
+| [#8512](https://github.com/sqlfluff/sqlfluff/pull/8512) | `READ`/`WRITE VOLUME` privileges, `VOLUME` securable | 4.4.0 |
+| [#8514](https://github.com/sqlfluff/sqlfluff/pull/8514) | `DESCRIBE HISTORY` / `DESCRIBE DETAIL` as relations | 4.4.0 |
+| [#8517](https://github.com/sqlfluff/sqlfluff/pull/8517) | `CONVERT TO DELTA <table>` | 4.5.0 |
+| [#8519](https://github.com/sqlfluff/sqlfluff/pull/8519) | `DROP MATERIALIZED VIEW` | 4.5.0 |
+| [#8522](https://github.com/sqlfluff/sqlfluff/pull/8522) | `NOT NULL` and `COLLATE` on a `STRUCT` field | 4.5.0 |
+| [#8513](https://github.com/sqlfluff/sqlfluff/pull/8513) | `LIVE` / `STREAMING LIVE` views, `CREATE TEMPORARY VIEW … USING`, parenthesized `WITH ( … )` | 4.5.0 |
+| [#8515](https://github.com/sqlfluff/sqlfluff/pull/8515) | `EXECUTE IMMEDIATE` | 4.5.0 |
+| [#8545](https://github.com/sqlfluff/sqlfluff/pull/8545) | `%`-prefixed body lines inside a magic cell | 4.5.0 |
+| [#8520](https://github.com/sqlfluff/sqlfluff/pull/8520) | inline `FLOW` clauses on `CREATE STREAMING TABLE` | 4.5.0 |
+| [#8516](https://github.com/sqlfluff/sqlfluff/pull/8516) | `SHOW GRANTS` | 4.5.0 |
+| [#8851](https://github.com/sqlfluff/sqlfluff/pull/8851) | `GEOGRAPHY` and `GEOMETRY` types | 4.5.0 |
+| [#8847](https://github.com/sqlfluff/sqlfluff/pull/8847) | SQL scripting, `CREATE`/`DROP PROCEDURE`, `CALL`, multi-name `DECLARE` | 4.5.0 |
+| [#8846](https://github.com/sqlfluff/sqlfluff/pull/8846) | `stream`, `left`, `right`, `history` as identifiers; `AS keys/pivot/window`; JSON path `[*]` and backticked elements; parenthesized `EXCEPT` operands; `IDENTIFIER()` without argument | 4.5.0 |
+| [#8862](https://github.com/sqlfluff/sqlfluff/pull/8862) | Unity Catalog `SHOW`/`DESCRIBE`, remaining securables, `DENY`, `ON SHARE`, groups, `SET`/`UNSET TAG`, `SET CATALOG`, `READ FILES ON ANY FILE` | 4.5.0 |
+| [#8860](https://github.com/sqlfluff/sqlfluff/pull/8860) | the `ALTER` statement family | `main` (merged 2026-11-09), not yet released |
+| [#8861](https://github.com/sqlfluff/sqlfluff/pull/8861) | `COPY INTO`, `LIST`, `WITH SCHEMA EVOLUTION` on `INSERT`/`MERGE` | `main` (merged 2026-11-22), not yet released |
 
-All four of the first batch merged on 2026-09-18.
+The first batch (#8507–#8510) merged on 2026-09-18. Releases are 4.4.0
+(2026-10-02) and 4.5.0 (2026-10-30); the table is from the 2026-11-29 refresh,
+which also closes the pull requests this file once listed as open (#8511–#8517).
+#8523 (`EXCEPT DISTINCT`) was closed unmerged.
 
 `CREATE TEMPORARY STREAMING LIVE VIEW` turned out not to be a missing feature
 but a **regression in the `databricks` dialect**: `sparksql` parses it and has
@@ -916,24 +731,31 @@ direction.
 
 ## Where the numbers stand
 
-Measured 2026-09-18 against the 867-file corpus, `databricks` dialect.
+Measured 2026-11-29 against the fetched corpus (863 files after the statement
+exclusions), `databricks` dialect, released SQLFluff.
 
-| source | released 4.3.0 | `main` with the four merged |
+| source | released 4.3.0 | released 4.5.0 |
 | --- | ---: | ---: |
-| `dbx-learn-databricks` | 28.3% | **89.1%** |
-| `dbx-dlt-notebooks` | 73.7% | **94.7%** |
-| `dbx-lakeflow-connector` | 92.6% | **94.4%** |
+| `dbx-learn-databricks` | 13/46 — 28.3% | **46/46 — 100%** |
+| `dbx-dlt-notebooks` | 15/19 — 78.9% | **19/19 — 100%** |
+| `dbx-packt-cookbook` | 12/14 — 85.7% | **14/14 — 100%** |
+| `dbx-lakeflow-connector` | 51/53 — 96.2% | **53/53 — 100%** |
+| `sqlfluff-sparksql` | 123/133 — 92.5% | 128/133 — 96.2% |
+| `spark-sql-tests` | 227/304 — 74.7% | 221/304 — 72.7% (see below) |
 
-Overall recall on `main` after the four merges: **757/866 = 87.4%**, with
-rejection holding at 100% of guaranteed-invalid mutations. Thirty-three files
-that could not be parsed at all now parse. Most of that is #8507: a notebook
-whose magic cells do not lex fails as a whole file, so one lexer fix moves a
-lot of files at once.
+Recall over the valid sources: **505/559 on 4.3.0, 552/559 on 4.5.0** — the
+figure CI measures. Including the mixed Spark test files, 732/863 became
+773/863. Rejection holds at 100% of 1325 guaranteed-invalid mutations. The
+reference corpus (1277 cases): must-parse 511/861 became **674/860**,
+must-reject 347/416 became **380/417**, and the vacuous count fell from 168 to
+106.
 
-The six pull requests still open add one corpus file each, except
-`CONVERT TO DELTA`, which adds none — no published SQL on hand converts a
-registered table, so that one rests on the reference rather than on an
-observed failure.
+The seven valid files still failing are `dbx-devrel` ×2 (the magic-cell
+trailing-space boundary and the keyword glued to a closing bracket, both in
+entries above) and, in `sqlfluff-sparksql`, five fixtures that exercise Spark
+and Hive syntax (`ALTER DATABASE … SET LOCATION`, `ALTER TABLE … SET
+SERDEPROPERTIES`, `ALTER VIEW … AS ( … )`, typed `PARTITIONED BY` columns in
+Hive-format `CREATE TABLE`, `ALTER TABLE … CHANGE`).
 
 ## Measurement artefacts
 
@@ -941,7 +763,8 @@ Things that move the corpus numbers without anything having got better or
 worse. Recorded so the next person does not chase them.
 
 **`spark-sql-tests` fell 74.7% → 72.7% between released SQLFluff 4.3.0 and
-`main`** (measured 2026-09-18). Six files: `cte.sql`,
+`main`** (measured 2026-09-18; the released baseline shows the same 72.7% since
+4.4.0, re-measured on 4.5.0 on 2026-11-29). Six files: `cte.sql`,
 `double-quoted-identifiers.sql`, `ilike-all.sql`, `ilike-any.sql`,
 `like-all.sql`, `like-any.sql`. Every one fails on empty parentheses —
 `WITH t() AS (SELECT 1)`, `LIKE ALL ()` — and every one is labelled in Spark's

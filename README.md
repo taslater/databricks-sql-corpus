@@ -14,25 +14,26 @@ and grouping the failures by construct. Thirteen have pull requests upstream,
 five of them merged; six more are recorded in `docs/gaps.md` without one
 yet.
 
-Recall over the corpus, before and after. One file is skipped as a different
-dialect, so 866 of the 867 are measured:
+Recall over the corpus, before and after. Statements Databricks itself rejects
+are excluded, which leaves 863 files:
 
-| source | SQLFluff 4.3.0 | `main` today |
+| source | SQLFluff 4.3.0 | SQLFluff 4.5.0 |
 | --- | ---: | ---: |
-| `dbx-learn-databricks` | 13/46 — 28.3% | **41/46 — 89.1%** |
-| `dbx-dlt-notebooks` | 14/19 — 73.7% | **18/19 — 94.7%** |
-| `dbx-lakeflow-connector` | 50/54 — 92.6% | 51/54 — 94.4% |
-| **overall** | 730/866 — 84.3% | **758/866 — 87.5%** |
+| `dbx-learn-databricks` | 13/46 — 28.3% | **46/46 — 100%** |
+| `dbx-dlt-notebooks` | 15/19 — 78.9% | **19/19 — 100%** |
+| `dbx-lakeflow-connector` | 51/53 — 96.2% | **53/53 — 100%** |
+| **valid sources** | 505/559 — 90.3% | **552/559 — 98.7%** |
+| **all sources** | 732/863 — 84.8% | **773/863 — 89.6%** |
 
-Reference conformance moved with it. The doc-derived corpus now carries 253
-cases over 27 reference pages: released 4.3.0 accepts 95 of the 170 must-parse
-cases and `main` accepts 104. Rejection over the scraped corpus held at 100%
-throughout — the fixes widened what SQLFluff accepts without letting invalid
+Reference conformance moved with it. The doc-derived corpus now carries 1277
+scored cases over 210 reference pages: released 4.3.0 accepts 511 of the 861
+must-parse cases and 4.5.0 accepts 674 of 860. Rejection over the scraped corpus held at
+100% throughout — the fixes widened what SQLFluff accepts without letting invalid
 SQL through, which is the trade the mutation corpus exists to check.
 
 One source moved the other way. `spark-sql-tests` went from 74.7% to 72.7%,
 because upstream tightened empty-parenthesis handling and six of those files
-are Spark's own labelled *negative* cases. Recall scores a parser getting
+are Spark's own labelled *negative* cases (the 4.5.0 figure is unchanged). Recall scores a parser getting
 stricter-and-more-correct as a loss. That is the metric's known blind spot,
 not a regression.
 
