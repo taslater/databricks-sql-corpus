@@ -60,10 +60,14 @@ cases:
     sql: |
       CREATE CATALOG c DEFAULT COLLATION UTF8_BINARY
   - id: create-catalog.options
-    verdict: must-parse
+    verdict: must-reject
     anchor: "#syntax"
+    from: create-catalog.plain
+    reason: extra
+    extra: "OPTIONS ( { option_name = option_value } [ , ... ] )"
     sql: |
       CREATE CATALOG c OPTIONS (k = 'v')
+    note: The page lists OPTIONS in the plain production's clause list, but a warehouse rejects it there with PARSE_SYNTAX_ERROR (EXPLAIN, 2026-11-29); OPTIONS is accepted only on CREATE FOREIGN CATALOG, pinned by create-catalog.foreign.
   - id: create-catalog.repeated-clauses
     verdict: must-parse
     anchor: "#syntax"
@@ -116,17 +120,17 @@ cases:
   - id: create-catalog.empty-options
     verdict: must-reject
     anchor: "#syntax"
-    from: create-catalog.options
+    from: create-catalog.foreign
     omits: "option_name = option_value"
     sql: |
-      CREATE CATALOG c OPTIONS ()
+      CREATE FOREIGN CATALOG fc USING CONNECTION conn OPTIONS ()
   - id: create-catalog.options-without-value
     verdict: must-reject
     anchor: "#syntax"
-    from: create-catalog.options
+    from: create-catalog.foreign
     omits: "option_value"
     sql: |
-      CREATE CATALOG c OPTIONS (k =)
+      CREATE FOREIGN CATALOG fc USING CONNECTION conn OPTIONS (k =)
   - id: create-catalog.foreign-without-connection
     verdict: must-reject
     anchor: "#syntax"

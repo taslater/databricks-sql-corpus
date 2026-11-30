@@ -755,16 +755,16 @@
     "controls_ok": true,
     "out_of_scope": 2,
     "must_parse": {
-      "total": 861,
+      "total": 860,
       "passed": 674,
-      "rate": 78.28106852497096
+      "rate": 78.37209302325581
     },
     "must_reject": {
-      "total": 416,
-      "caught": 379,
-      "informative": 273,
+      "total": 417,
+      "caught": 380,
+      "informative": 274,
       "vacuous": 106,
-      "rate": 91.10576923076923
+      "rate": 91.12709832134293
     },
     "cases": [
       {
@@ -2711,12 +2711,14 @@
       },
       {
         "id": "create-catalog.options",
-        "verdict": "must-parse",
-        "ok": false,
+        "verdict": "must-reject",
+        "ok": true,
         "statement": "CREATE CATALOG",
         "doc": "https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-catalog",
         "anchor": "#syntax",
-        "message": "Line 1, Position 18: Found unparsable section: \"OPTIONS (k = 'v')\". Expected: Nothing else in FileSegment."
+        "message": null,
+        "reason": "extra",
+        "extra": "OPTIONS ( { option_name = option_value } [ , ... ] )"
       },
       {
         "id": "create-catalog.repeated-clauses",
@@ -3685,7 +3687,7 @@
         "statement": "CREATE POLICY",
         "doc": "https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-policy",
         "anchor": "#examples",
-        "message": "Line 1, Position 1: Found unparsable section: \"CREATE POLICY ssn_mask ON CATALOG employees COLUMN MASK ssn_to_last_nr TO 'All U...\". Expected: <Sequence: [<AnyNumberOf: [<Ref: 'DelimiterGrammar'>..., "
+        "message": "Line 1, Position 1: Found unparsable section: 'CREATE POLICY ssn_mask ON CATALOG employees COLUMN MASK ssn_to_last_nr TO `All U...'. Expected: <Sequence: [<AnyNumberOf: [<Ref: 'DelimiterGrammar'>..., "
       },
       {
         "id": "create-policy.grant",
@@ -11785,7 +11787,7 @@
         "statement": "UNDROP",
         "doc": "https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-undrop-table",
         "anchor": "#syntax",
-        "message": "Line 1, Position 1: Found unparsable section: 'UNDROP TABLE WITH ID 1'. Expected: <Sequence: [<AnyNumberOf: [<Ref: 'DelimiterGrammar'>..., <Delimited: [<Ref: 'Sta..."
+        "message": "Line 1, Position 1: Found unparsable section: \"UNDROP TABLE WITH ID '3f2504e0-4f89-11d3-9a0c-0305e82c3301'\". Expected: <Sequence: [<AnyNumberOf: [<Ref: 'DelimiterGrammar'>..., <Delimited: [<Ref: 'Sta."
       },
       {
         "id": "undrop.without-name",
